@@ -1,10 +1,12 @@
-#include <array>
 #include <iostream>
 #include <map>
+#include<vector>
+#include<cstdint>
 //Contiguous Stream Sequencer (Highest Priority): Write a class FeedSequencer with on_packet(uint64_t seq, Payload data) and a callback emit(Payload). Handle duplicates (seq < m_expectation), out-of-order buffering (seq > m_expectation), and a max buffer window / gap-skip policy (force_advance_to(seq)). Start with std::map<uint64_t, Payload>, then refactor to a fixed-size ring buffer.
 
 
 struct Payload{
+    Payload(uint64_t i): rpt_seq(i) {}
     uint64_t rpt_seq{0};
 };
 
@@ -56,6 +58,7 @@ public:
 
 
     PacketAction on_packet(uint64_t seq, const Payload& data){
+        std::cout << seq << " " << is_gap_mode << '\n';
         if(seq < m_expectation){
             return PacketAction::IGNORE;
         }
@@ -103,7 +106,10 @@ private:
             const auto&[seq, data] = *it;
             //std::cout << seq << " " << data.rpt_seq << '\n';
             auto status = on_packet(seq, data);
-            if(status == PacketAction::BUFFERED) continue;
+            if(status == PacketAction::BUFFERED){
+                it++;
+                continue;
+            }
             if(PacketAction::GAP_DETECTED == status){
                 stop_replay();
                 return PacketAction::GAP_DETECTED;
@@ -140,7 +146,7 @@ int main(){
     auto emit_lambda = [](const Payload& data){emit(data);};
     auto notify_gap_lambda = [](uint64_t seq){notify_gap(seq);};
     FeedSequencer sequencer(1, emit_lambda, notify_gap_lambda);
-    std::vector<int> v = {1,2,4,5,6,7};
+    std::vector<int> v = {1,2,4,6,3};
     std::vector<Payload> pl;
     for(auto i:v) pl.emplace_back(i);
     for(int i=0;i<v.size();++i){
