@@ -1,3 +1,4 @@
+#include <cassert>
 #include <iostream>
 #include <map>
 #include<vector>
@@ -58,7 +59,6 @@ public:
 
 
     PacketAction on_packet(uint64_t seq, const Payload& data){
-        std::cout << seq << " " << is_gap_mode << '\n';
         if(seq < m_expectation){
             return PacketAction::IGNORE;
         }
@@ -135,59 +135,136 @@ private:
     GapCB notify_gap;
 };
 
-void emit(const Payload& data){
-    //std::cout << "Process data: " << data.rpt_seq << '\n';
+
+void test_all_in_seq(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(2, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(3, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(4, PacketAction::PROCESSED_SINGLE_PACKET);
+    assert(emits == std::vector<uint32_t>({1,2,3,4}));
+    assert(gaps == std::vector<uint32_t>({}));
+    std::cout << __func__ << " : PASS\n";
 }
-void notify_gap(uint64_t seq){
-    std::cout << "Activate Snapshot routine, gap of 10 at seq: " << seq << '\n';
+void test_duplicate(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(2, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(2, PacketAction::IGNORE);
+    send(3, PacketAction::PROCESSED_SINGLE_PACKET);
+    assert(emits == std::vector<uint32_t>({1,2,3}));
+    assert(gaps == std::vector<uint32_t>({}));
+    std::cout << __func__ << " : PASS\n";
+}
+void test_1out_of_seq(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(3, PacketAction::BUFFERED);
+    send(2, PacketAction::REPLAY_COMPLETE);
+    assert(emits == std::vector<uint32_t>({1,2,3}));
+    assert(gaps == std::vector<uint32_t>({}));
+    std::cout << __func__ << " : PASS\n";
+}
+void test_2out_of_seq(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(4, PacketAction::BUFFERED);
+    send(3, PacketAction::BUFFERED);
+    send(2, PacketAction::REPLAY_COMPLETE);
+    assert(emits == std::vector<uint32_t>({1,2,3,4}));
+    assert(gaps == std::vector<uint32_t>({}));
+    std::cout << __func__ << " : PASS\n";
+}
+void test_3out_of_seq(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(5, PacketAction::BUFFERED);
+    send(4, PacketAction::BUFFERED);
+    send(3, PacketAction::GAP_DETECTED);
+    assert(emits == std::vector<uint32_t>({1}));
+    assert(gaps == std::vector<uint32_t>({2}));
+    assert(sequencer.gap_resolved(3) == PacketAction::REPLAY_COMPLETE);
+    assert(emits == std::vector<uint32_t>({1,4,5}));
+    assert(gaps == std::vector<uint32_t>({2}));
+    std::cout << __func__ << " : PASS\n";
+}
+void test_buf_in_replay(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(4, PacketAction::BUFFERED);
+    send(6, PacketAction::BUFFERED);
+    send(2, PacketAction::REPLAY_COMPLETE);
+    send(3, PacketAction::REPLAY_COMPLETE);
+    send(5, PacketAction::REPLAY_COMPLETE);
+    assert(emits == std::vector<uint32_t>({1,2,3,4,5,6}));
+    assert(gaps == std::vector<uint32_t>({}));
+    std::cout << __func__ << " : PASS\n";
+}
+void test_gap_in_replay(){
+    std::vector<uint32_t> emits;
+    std::vector<uint32_t> gaps;
+    auto sequencer = FeedSequencer(1, 
+                  [&](const Payload& pl){emits.push_back(pl.rpt_seq);},
+                  [&](uint32_t expectation){gaps.push_back(expectation);}
+                  );
+    auto send = [&](uint32_t seq, PacketAction expectation){assert(sequencer.on_packet(seq, seq) == expectation);};
+    send(1, PacketAction::PROCESSED_SINGLE_PACKET);
+    send(4, PacketAction::BUFFERED);
+    send(7, PacketAction::BUFFERED);
+    send(2, PacketAction::REPLAY_COMPLETE);
+    send(3, PacketAction::REPLAY_COMPLETE);
+    send(6, PacketAction::BUFFERED);
+    send(8, PacketAction::GAP_DETECTED);
+    assert(emits == std::vector<uint32_t>({1,2,3,4}));
+    assert(gaps == std::vector<uint32_t>({5}));
+    sequencer.gap_resolved(7);
+    assert(emits == std::vector<uint32_t>({1,2,3,4,8}));
+    assert(gaps == std::vector<uint32_t>({5}));
+    std::cout << __func__ << " : PASS\n";
 }
 
 int main(){
-    auto emit_lambda = [](const Payload& data){emit(data);};
-    auto notify_gap_lambda = [](uint64_t seq){notify_gap(seq);};
-    FeedSequencer sequencer(1, emit_lambda, notify_gap_lambda);
-    std::vector<int> v = {1,2,4,6,3};
-    std::vector<Payload> pl;
-    for(auto i:v) pl.emplace_back(i);
-    for(int i=0;i<v.size();++i){
-        std::cout << v[i] << ' ';
-        switch(sequencer.on_packet(v[i], pl[i])){
-            case PacketAction::IGNORE:
-                std::cout << "IGNORE ";
-                break;
-            case PacketAction::PROCESSED_SINGLE_PACKET:
-                std::cout << "PROCESSED_SINGLE_PACKET ";
-                break;
-            case PacketAction::BUFFERED:
-                std::cout << "BUFFERED ";
-                break;
-            case PacketAction::GAP_DETECTED:
-                std::cout << "GAP_DETECTED ";
-                break;
-            case PacketAction::REPLAY_COMPLETE:
-                std::cout << "REPLAY_COMPLETE ";
-                break;
-        }
-        std::cout << '\n';
-    }
-    //std::cout << 4 << " ";
-    //switch(sequencer.gap_resolved(4)){
-    //    case PacketAction::IGNORE:
-    //        std::cout << "IGNORE ";
-    //        break;
-    //    case PacketAction::PROCESSED_SINGLE_PACKET:
-    //        std::cout << "PROCESSED_SINGLE_PACKET ";
-    //        break;
-    //    case PacketAction::BUFFERED:
-    //        std::cout << "BUFFERED ";
-    //        break;
-    //    case PacketAction::GAP_DETECTED:
-    //        std::cout << "GAP_DETECTED ";
-    //        break;
-    //    case PacketAction::REPLAY_COMPLETE:
-    //        std::cout << "REPLAY_COMPLETE ";
-    //        break;
-    //}
-    //    std::cout << '\n';
-
+    test_all_in_seq();
+    test_duplicate();
+    test_1out_of_seq();
+    test_2out_of_seq();
+    test_3out_of_seq();
+    test_buf_in_replay();
+    test_gap_in_replay();
 }
